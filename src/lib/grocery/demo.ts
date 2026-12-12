@@ -301,7 +301,7 @@ function roundZar(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function matchDemoItem(query: string): DemoItemPricing {
+function matchDemoItem(query: string): DemoItemPricing | null {
   const normalized = query.trim().toLowerCase();
   const tokens = normalized.split(/\s+/).filter(Boolean);
 
@@ -317,29 +317,13 @@ function matchDemoItem(query: string): DemoItemPricing {
     for (const token of tokens) {
       if (haystack.includes(token)) score += 1;
     }
-    if (score > bestScore) {
+    if (score > bestScore && item.keywords.some((word) => /[a-z]{3}/.test(word) && normalized.includes(word))) {
       bestScore = score;
       best = item;
     }
   }
 
-  if (best) return best;
-
-  // Deterministic realistic fallback for any custom SA grocery item
-  const hash = [...normalized].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
-  const base = 24 + (hash % 45);
-  return {
-    keywords: [normalized],
-    matchedName: query.trim(),
-    size: "1 unit",
-    prices: {
-      pnp: { price: roundZar(base + 2.99), inStock: true },
-      checkers: { price: roundZar(base + 0.99), promo: "Xtra Savings", inStock: true },
-      shoprite: { price: roundZar(base - 1.01), inStock: false },
-      woolworths: { price: roundZar(base + 6.99), inStock: false },
-      makro: { price: roundZar(base - 0.05), inStock: true },
-    },
-  };
+  return best;
 }
 
 function demoLocations(areaSlug: AreaSlug): Record<string, RetailerLocation> {
@@ -361,6 +345,7 @@ export function buildDemoOptimizeBasket(
 ): { data: OptimizeBasketResponse; quota: QuotaHeaders } {
   const resolvedItems: BasketItemResolution[] = items.map((item) => {
     const matched = matchDemoItem(item.query);
+    if (!matched) return { ...item, matchedName: null, size: null, bestOffer: null, offersByStore: {} };
     const offersByStore: Record<string, BasketLineOffer> = {};
 
     for (const store of ALL_STORES) {
@@ -370,6 +355,9 @@ export function buildDemoOptimizeBasket(
       offersByStore[store] = {
         store,
         storeName: STORE_META[store].name,
+        sourceKind: "sample",
+        priceStatus: "conditional",
+        fetchedAt: DEMO_TIMESTAMP,
         productId: `demo-${store}-${item.query.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
         name: matched.matchedName,
         unitPriceZar: roundZar(storePricing.price),
@@ -392,7 +380,7 @@ export function buildDemoOptimizeBasket(
       matchedName: matched.matchedName,
       size: matched.size,
       matchedBy: "name",
-      bestOffer: candidates[0] ?? null,
+      bestOffer: candidates.find((offer) => offer.inStock && !offer.promotions.length) ?? null,
       offersByStore,
     };
   });
@@ -457,34 +445,11 @@ export function buildDemoOptimizeBasket(
   );
   const splitTotal = roundZar(splitSubtotal + splitDelivery);
 
-  const comparableSingleTotals = ALL_STORES.map((store) => {
-    let coversAll = true;
-    let storeSub = 0;
-    for (const item of resolvedItems) {
-      if (!item.bestOffer) continue;
-      const offer = item.offersByStore[store];
-      if (!offer) {
-        coversAll = false;
-        break;
-      }
-      storeSub += offer.lineTotalZar;
-    }
-    if (!coversAll) return null;
-    const fee = includeDeliveryFees ? STORE_META[store].defaultDeliveryFeeZar : 0;
-    return roundZar(storeSub + fee);
-  }).filter((value): value is number => value !== null);
-
-  const bestComparable =
-    comparableSingleTotals.length > 0
-      ? Math.min(...comparableSingleTotals)
-      : (singleStoreOptions[0]?.totalZar ?? splitTotal);
-
-  const savingsVsBestSingleStoreZar = roundZar(Math.max(0, bestComparable - splitTotal));
   const locations = demoLocations(area);
 
   return {
     data: {
-      mode: "live-compute",
+      mode: "demo",
       items: resolvedItems,
       singleStoreOptions,
       optimalSplitBasket: {
@@ -494,7 +459,9 @@ export function buildDemoOptimizeBasket(
         subtotalZar: splitSubtotal,
         deliveryFeesZar: splitDelivery,
         totalZar: splitTotal,
-        savingsVsBestSingleStoreZar,
+        savingsVsBestSingleStoreZar: 0,
+        verifiedSavingsVsBestSingleStoreZar: null,
+        priceStatus: splitLineItems.every((line) => line.chosenOffer) ? "conditional" : "incomplete",
         lineItems: splitLineItems,
       },
       area,

@@ -79,8 +79,8 @@ describe("WhatsApp Basket Formatter & TwiML Builder", () => {
     );
 
     const text = formatBasketForWhatsApp(data, { demo: true, includeDeliveryFees: true });
-    expect(text).toContain("*Best Single-Store Totals:*");
-    expect(text).toContain("*Optimal Multi-Store Split:*");
+    expect(text).toContain("*Single-store estimates:*");
+    expect(text).toContain("*Multi-store split:*");
     expect(text).toContain("*Shopping Split:*");
     // No Markdown table pipes or dividers
     expect(text).not.toMatch(/\|.*\|/);

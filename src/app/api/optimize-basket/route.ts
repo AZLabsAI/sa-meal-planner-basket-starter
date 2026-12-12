@@ -1,3 +1,4 @@
+import { authorize, denied, readBody } from "@/lib/guard";
 import { NextRequest, NextResponse } from "next/server";
 import {
   GroceryApiError,
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest) {
   };
 
   try {
-    body = (await request.json()) as typeof body;
+    body = JSON.parse((await readBody(request)).toString("utf8"));
   } catch {
     return NextResponse.json(
       { error: { code: "invalid_json", message: "Request body must be valid JSON." } },
@@ -25,13 +26,18 @@ export async function POST(request: NextRequest) {
   }
 
   const items = normalizeBasketItems(Array.isArray(body?.items) ? body.items : []);
-  if (items.length === 0) {
+  if (items.length === 0 || (body.area !== undefined && (typeof body.area !== "string" || normalizeArea(body.area) !== body.area)) ||
+    (body.includeDeliveryFees !== undefined && typeof body.includeDeliveryFees !== "boolean")) {
     return NextResponse.json(
-      { error: { code: "empty_basket", message: "Select at least one meal or add a grocery item." } },
+      { error: { code: "empty_basket", message: "Use a valid area and 1–15 items with names up to 80 characters and quantities from 1 to 50." } },
       { status: 400 },
     );
   }
 
+  if (process.env.GROCERY_API_KEY?.trim()) {
+    const access = authorize(request.headers.get("x-starter-password"), items.length);
+    if (access !== 200) return NextResponse.json(denied(access), { status: access });
+  }
   const area = normalizeArea(body.area);
   const includeDeliveryFees = Boolean(body.includeDeliveryFees);
 

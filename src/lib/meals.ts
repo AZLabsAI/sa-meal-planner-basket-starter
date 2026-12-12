@@ -205,13 +205,13 @@ export function aggregateMealIngredients(
     const qty = Math.max(1, Math.min(50, Math.round(item.quantity || 1)));
     const existing = byQuery.get(key);
     if (existing) {
-      existing.quantity = Math.min(50, existing.quantity + qty);
+      existing.quantity += qty;
     } else {
       byQuery.set(key, { query, quantity: qty });
     }
   }
 
-  return [...byQuery.values()].slice(0, MAX_BASKET_ITEMS);
+  return [...byQuery.values()];
 }
 
 export function pickBudgetMeals(count: number, category: "dinner" | "all" = "dinner"): SouthAfricanMeal[] {

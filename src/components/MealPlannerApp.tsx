@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { formatZar, storeDisplayName } from "@/lib/grocery/client";
 import {
+  basketSummary,
+  priceEvidence,
   AREAS,
   DEFAULT_AREA,
   STORE_META,
@@ -51,9 +53,10 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
   const [includeDeliveryFees, setIncludeDeliveryFees] = useState<boolean>(true);
   const [compareR37Flat, setCompareR37Flat] = useState<boolean>(false);
 
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ProxyOptimizePayload | null>(null);
+  const [result, setResult] = useState<(ProxyOptimizePayload & { withDelivery: boolean }) | null>(null);
 
   // Built-in WhatsApp webhook simulator state
   const [waInput, setWaInput] = useState<string>(WHATSAPP_PRESETS[0]);
@@ -71,12 +74,13 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
         setResult(null);
         return;
       }
+      setResult(null);
       setLoading(true);
       setError(null);
       try {
         const res = await fetch("/api/optimize-basket", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "X-Starter-Password": password },
           body: JSON.stringify({
             items: itemsToPrice,
             area: targetArea,
@@ -90,18 +94,18 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
           setError(json.error?.message ?? `Optimization failed (${res.status})`);
           return;
         }
-        setResult(json);
+        setResult({ ...json, withDelivery });
       } catch {
         setError("Network error while optimizing basket.");
       } finally {
         setLoading(false);
       }
     },
-    [],
+    [password],
   );
 
   useEffect(() => {
-    void runOptimize(aggregatedItems, area, includeDeliveryFees);
+    if (!initialApiKeyConfigured) void runOptimize(aggregatedItems, area, includeDeliveryFees);
     // Run on initial load only; subsequent changes let user click Optimize or toggle delivery/area
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -131,7 +135,7 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
     setWaInput(trimmed);
     setWaLoading(true);
     try {
-      const res = await fetch("/api/whatsapp", {
+      const res = await fetch("/api/whatsapp/simulate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: trimmed, area }),
@@ -139,7 +143,7 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
       const json = (await res.json()) as { reply?: string; error?: { message?: string } };
       setWaReply(json.reply ?? json.error?.message ?? "No reply returned.");
     } catch {
-      setWaReply("Could not reach /api/whatsapp route.");
+      setWaReply("Could not reach /api/whatsapp/simulate route.");
     } finally {
       setWaLoading(false);
     }
@@ -147,6 +151,7 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
 
   const isDemoMode = result?.demo ?? !initialApiKeyConfigured;
   const split = result?.data.optimalSplitBasket;
+  const summary = result && basketSummary(result.data);
 
   const splitGroupedByStore = useMemo(() => {
     if (!split) return [];
@@ -163,12 +168,12 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
         quantity: line.quantity,
         name: line.chosenOffer.name,
         lineTotalZar: line.chosenOffer.lineTotalZar,
-        promos: line.chosenOffer.promotions,
+        promos: [priceEvidence(line.chosenOffer, result?.data.locations?.[store]), ...line.chosenOffer.promotions],
       });
       map.set(store, list);
     }
     return [...map.entries()];
-  }, [split]);
+  }, [split, result]);
 
   return (
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 sm:px-6 lg:px-8">
@@ -407,9 +412,14 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
                 />
               </label>
 
+              {initialApiKeyConfigured && <label className="block text-sm">Starter password
+                <input type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)}
+                  className="ml-2 rounded border px-2 py-1" />
+              </label>}
+              {aggregatedItems.length > MAX_BASKET_ITEMS && <p role="alert">Reduce the basket to 15 items. No items have been dropped.</p>}
               <button
                 type="button"
-                disabled={loading || aggregatedItems.length === 0}
+                disabled={loading || aggregatedItems.length === 0 || aggregatedItems.length > MAX_BASKET_ITEMS}
                 onClick={() => void runOptimize(aggregatedItems, area, includeDeliveryFees)}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
               >
@@ -433,18 +443,21 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
             </div>
           )}
 
-          {result && split && (
+          {result && split && summary && (
             <>
+              <p className="text-sm">{result.demo ? "Sample basket" : "API response"} · {result.data.area ?? "Area unknown"} · {result.data.fetchedAt ?? "Time unknown"} · {result.withDelivery ? "With estimated delivery" : "Delivery excluded"}</p>
+              {summary.unavailable.length > 0 && <p role="alert">Unavailable retailers {summary.unavailable.join(", ")}</p>}
+              {summary.missing.length > 0 && <p role="alert">Missing items {summary.missing.join(", ")}</p>}
               {/* Hero Split Summary */}
               <section className="overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900 p-5 text-white shadow-md">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-1">
                     <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
                       <Split className="h-3.5 w-3.5" />
-                      Optimal Multi-Store Split Basket
+                      {summary.label}
                     </div>
                     <div className="text-3xl font-bold tabular-nums tracking-tight">
-                      {formatZar(split.totalZar)}
+                      {split.itemsFound > 0 ? formatZar(split.totalZar) : "Unavailable"}
                     </div>
                     <p className="text-xs text-emerald-100/80">
                       {split.itemsFound}/{split.itemsRequested} items across{" "}
@@ -459,9 +472,7 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
                       Net Savings vs Best Single Store
                     </div>
                     <div className="text-2xl font-bold tabular-nums text-emerald-300">
-                      {split.savingsVsBestSingleStoreZar > 0
-                        ? `Save ${formatZar(split.savingsVsBestSingleStoreZar)}`
-                        : "Single store wins"}
+                      {summary.savings === null || result.demo ? "Unverified" : formatZar(summary.savings)}
                     </div>
                   </div>
                 </div>
@@ -486,7 +497,7 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
                       <div
                         key={option.store}
                         className={`flex flex-col gap-2 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
-                          idx === 0
+                          idx === 0 && option.priceStatus === "confirmed" && summary.savings !== null
                             ? "border-emerald-300 bg-emerald-50/40"
                             : "border-slate-200 bg-white"
                         }`}
@@ -507,7 +518,7 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
                             <span className="text-xs text-slate-500">
                               {option.itemsFound}/{option.itemsRequested} items
                             </span>
-                            {idx === 0 && (
+                            {idx === 0 && option.priceStatus === "confirmed" && summary.savings !== null && (
                               <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
                                 Best 1-Stop
                               </span>
@@ -522,17 +533,18 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
 
                         <div className="text-left sm:text-right">
                           <div className="text-lg font-bold tabular-nums text-slate-900">
-                            {formatZar(option.totalZar)}
+                            {option.itemsFound < option.itemsRequested ? "Partial subtotal " : option.priceStatus !== "confirmed" ? "Estimate " : ""}
+                            {option.itemsFound ? formatZar(option.totalZar) : "Unavailable"}
                           </div>
                           <div className="text-[11px] tabular-nums text-slate-500">
-                            Items {formatZar(option.subtotalZar)}
+                            Items {option.itemsFound ? formatZar(option.subtotalZar) : "unavailable"}
                             {option.deliveryFeeZar > 0
                               ? ` + ${formatZar(option.deliveryFeeZar)} delivery`
-                              : includeDeliveryFees
-                                ? " · R0 delivery"
+                              : result.withDelivery
+                                ? " · No fee included"
                                 : ""}
                           </div>
-                          {compareR37Flat && (
+                          {compareR37Flat && option.itemsFound > 0 && (
                             <div className="text-[11px] font-medium tabular-nums text-emerald-700">
                               At R37 flat delivery: {formatZar(r37Total)}
                             </div>
@@ -547,7 +559,7 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
               {/* Split Breakdown by Store */}
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <h2 className="mb-3 text-base font-semibold text-slate-900">
-                  Itemized Optimal Split Breakdown
+                  Split breakdown
                 </h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {splitGroupedByStore.map(([storeSlug, lines]) => {
@@ -578,7 +590,7 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
                                   {line.name}
                                 </div>
                                 {line.promos[0] && (
-                                  <div className="text-[11px] text-amber-700">{line.promos[0]}</div>
+                                  <div className="text-[11px] text-amber-700">{line.promos.join(" · ")}</div>
                                 )}
                               </div>
                               <span className="shrink-0 font-semibold tabular-nums text-slate-900">
@@ -601,10 +613,10 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
               <div className="flex items-center gap-2">
                 <MessageSquare className="h-4 w-4 text-emerald-600" />
                 <h2 className="text-base font-semibold text-slate-900">
-                  WhatsApp Bot Preview (<code className="text-xs">/api/whatsapp</code>)
+                  WhatsApp Bot Preview (<code className="text-xs">/api/whatsapp/simulate</code>)
                 </h2>
               </div>
-              <span className="text-xs text-slate-500">Twilio TwiML + Meta Cloud API ready</span>
+              <span className="text-xs text-slate-500">Sample prices only. No messages sent.</span>
             </div>
 
             <div className="mb-3 flex flex-wrap gap-1.5">
