@@ -61,7 +61,39 @@ export interface BasketItemInput {
   quantity: number;
 }
 
-export interface BasketLineOffer {
+export interface PriceEvidence {
+  sourceKind?: "catalogue" | "promotion" | "observation" | "sample" | "unknown";
+  observedAt?: string | null;
+  fetchedAt?: string;
+  cacheStatus?: "miss" | "cached" | "stale" | "unknown";
+  cacheAgeSeconds?: number | null;
+  priceLocation?: string;
+  locationStatus?: "exact" | "reference" | "unsupported";
+  offerTerms?: {
+    requiresMembership?: boolean;
+    minimumQuantity?: number;
+    bundlePrice?: number;
+    conditions?: string[];
+    validFrom?: string;
+    validTo?: string;
+  };
+}
+
+export function priceEvidence(o: PriceEvidence, location?: RetailerLocation) {
+  const terms = o.offerTerms;
+  return [o.sourceKind ?? "Source unknown", o.observedAt && "Observed " + o.observedAt,
+    o.fetchedAt && "Fetched " + o.fetchedAt, o.cacheStatus && "Cache " + o.cacheStatus,
+    o.cacheAgeSeconds != null && o.cacheAgeSeconds + "s",
+    o.priceLocation ?? location?.label, o.locationStatus ?? (location ? location.exact ? "exact" : "reference" : "location unknown"),
+    terms?.requiresMembership && "Membership required", terms?.minimumQuantity && "Minimum " + terms.minimumQuantity,
+    terms?.bundlePrice != null && "Bundle R" + terms.bundlePrice,
+    terms?.validFrom && "From " + terms.validFrom, terms?.validTo && "Until " + terms.validTo,
+    ...(terms?.conditions ?? [])].filter(Boolean).join(" · ");
+}
+
+export interface BasketLineOffer extends PriceEvidence {
+  priceStatus?: "confirmed" | "conditional";
+  memberPrice?: number | null;
   store: string;
   storeName: string;
   productId: string;
@@ -88,6 +120,7 @@ export interface BasketItemResolution {
 }
 
 export interface SingleStoreBasketSummary {
+  priceStatus?: "confirmed" | "conditional" | "incomplete";
   store: string;
   storeName: string;
   itemsFound: number;
@@ -99,6 +132,8 @@ export interface SingleStoreBasketSummary {
 }
 
 export interface OptimalSplitBasketSummary {
+  priceStatus?: SingleStoreBasketSummary["priceStatus"];
+  verifiedSavingsVsBestSingleStoreZar?: number | null;
   itemsFound: number;
   itemsRequested: number;
   storesUsed: string[];
@@ -134,7 +169,7 @@ export interface OptimizeBasketRequest {
 }
 
 export interface OptimizeBasketResponse {
-  mode: "live-compute" | "byo-payload";
+  mode: "live-compute" | "byo-payload" | "demo";
   items: BasketItemResolution[];
   singleStoreOptions: SingleStoreBasketSummary[];
   optimalSplitBasket: OptimalSplitBasketSummary;
@@ -144,6 +179,28 @@ export interface OptimizeBasketResponse {
   errors: Record<string, string>;
   fetchedAt?: string;
   notices?: ApiNotice[];
+}
+
+export function basketSummary(data: OptimizeBasketResponse) {
+  const split = data.optimalSplitBasket;
+  const unavailable = Object.keys(data.errors);
+  const missing = split.lineItems.filter((item) => !item.chosenOffer).map((item) => item.query);
+  const complete = split.itemsRequested > 0 && split.itemsFound === split.itemsRequested &&
+    split.lineItems.length === split.itemsRequested && !missing.length;
+  const confirmed = complete && split.priceStatus === "confirmed" && split.lineItems.every(({ chosenOffer: o }) =>
+    o?.priceStatus === "confirmed" && o.stockState === "in_stock" && o.cacheStatus !== "stale" &&
+    o.sourceKind === "catalogue" && o.locationStatus !== "reference" && o.locationStatus !== "unsupported" &&
+    !o.offerTerms?.requiresMembership && !o.offerTerms?.conditions?.length && o.offerTerms?.bundlePrice == null &&
+    (o.offerTerms?.minimumQuantity ?? 1) === 1);
+  const baseline = data.singleStoreOptions.some((s) => s.priceStatus === "confirmed" &&
+    s.itemsFound === split.itemsRequested && s.itemsRequested === split.itemsRequested && !s.missingItems.length);
+  const saving = split.verifiedSavingsVsBestSingleStoreZar;
+  return {
+    missing, unavailable,
+    label: !split.itemsFound ? "Prices unavailable" : !complete ? "Partial subtotal" :
+      unavailable.length ? "Partial retailer coverage" : confirmed ? "Confirmed basket" : "Conditional estimate",
+    savings: confirmed && baseline && !unavailable.length && typeof saving === "number" && saving >= 0 ? saving : null,
+  };
 }
 
 export interface QuotaHeaders {

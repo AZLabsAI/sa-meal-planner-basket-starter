@@ -15,7 +15,9 @@ export const DEFAULT_GROCERY_API_BASE_URL = "https://azlabs.ai/api/v1/grocery";
 
 export function getApiBaseUrl(): string {
   const configured = process.env.GROCERY_API_BASE_URL?.trim();
-  return (configured || DEFAULT_GROCERY_API_BASE_URL).replace(/\/+$/, "");
+  const base = (configured || DEFAULT_GROCERY_API_BASE_URL).replace(/\/+$/, "");
+  if (new URL(base).protocol !== "https:") throw new Error("HTTPS required");
+  return base;
 }
 
 export function normalizeArea(value: string | null | undefined): AreaSlug {
@@ -25,7 +27,7 @@ export function normalizeArea(value: string | null | undefined): AreaSlug {
 }
 
 export function formatZar(amount: number | null | undefined): string {
-  if (typeof amount !== "number" || !Number.isFinite(amount)) return "R0.00";
+  if (typeof amount !== "number" || !Number.isFinite(amount)) return "Unavailable";
   return `R${amount.toFixed(2)}`;
 }
 
@@ -52,21 +54,15 @@ export function extractQuotaHeaders(headers: Headers): QuotaHeaders {
 export function normalizeBasketItems(
   rawItems: readonly (string | { query?: string; quantity?: number })[],
 ): BasketItemInput[] {
+  if (rawItems.length > 15) return [];
   const items: BasketItemInput[] = [];
   for (const raw of rawItems) {
-    if (typeof raw === "string") {
-      const query = raw.trim();
-      if (query) items.push({ query, quantity: 1 });
-    } else if (raw && typeof raw.query === "string") {
-      const query = raw.query.trim();
-      const quantity =
-        typeof raw.quantity === "number" && Number.isFinite(raw.quantity)
-          ? Math.max(1, Math.min(50, Math.round(raw.quantity)))
-          : 1;
-      if (query) items.push({ query, quantity });
-    }
+    const query = typeof raw === "string" ? raw.trim() : typeof raw?.query === "string" ? raw.query.trim() : "";
+    const quantity = typeof raw === "string" || raw?.quantity === undefined ? 1 : raw.quantity;
+    if (!query || query.length > 80 || !Number.isInteger(quantity) || quantity < 1 || quantity > 50) return [];
+    items.push({ query, quantity });
   }
-  return items.slice(0, 15);
+  return items;
 }
 
 export class GroceryApiError extends Error {
@@ -117,6 +113,8 @@ export async function optimizeBasket(
       area,
       includeDeliveryFees,
     }),
+    signal: AbortSignal.timeout(8000),
+    redirect: "error",
     cache: "no-store",
   });
 
@@ -136,9 +134,13 @@ export async function optimizeBasket(
     );
   }
 
+  if (!body || !("optimalSplitBasket" in body) || !Array.isArray(body.optimalSplitBasket?.lineItems)
+    || !Array.isArray(body.singleStoreOptions) || !body.errors || body.optimalSplitBasket.itemsRequested !== params.items.length) {
+    throw new Error("Invalid basket response");
+  }
   return {
     demo: false,
-    data: body as OptimizeBasketResponse,
+    data: body,
     quota,
   };
 }

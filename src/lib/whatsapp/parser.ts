@@ -54,7 +54,7 @@ function parseSingleItem(raw: string): BasketItemInput | null {
   // Match leading multipliers like "2x Clover milk 2L" or "3 x eggs"
   const multMatch = trimmed.match(/^(\d+)\s*[x×]\s+(.+)$/i);
   if (multMatch) {
-    const quantity = Math.max(1, Math.min(50, Number.parseInt(multMatch[1], 10) || 1));
+    const quantity = Number.parseInt(multMatch[1], 10);
     const query = multMatch[2].trim();
     return query ? { query, quantity } : null;
   }
@@ -115,8 +115,7 @@ export function parseWhatsAppCommand(rawMessage: string): WhatsAppCommand {
 
   const items = rawParts
     .map(parseSingleItem)
-    .filter((item): item is BasketItemInput => item !== null)
-    .slice(0, 15);
+    .filter((item): item is BasketItemInput => item !== null);
 
   if (items.length === 0) {
     return { type: "help" };

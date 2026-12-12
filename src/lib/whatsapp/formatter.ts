@@ -1,5 +1,5 @@
 import { formatZar, storeDisplayName } from "../grocery/client";
-import type { OptimizeBasketResponse } from "../grocery/types";
+import { basketSummary, priceEvidence, type OptimizeBasketResponse } from "../grocery/types";
 import type { SouthAfricanMeal } from "../meals";
 
 export function formatWhatsAppHelp(): string {
@@ -28,7 +28,14 @@ export function formatBasketForWhatsApp(
     includeDeliveryFees?: boolean;
   },
 ): string {
-  const lines: string[] = [];
+  const summary = basketSummary(response);
+  const lines = [
+    options?.demo || response.mode === "demo" ? "*Demo prices*" : "*API results*",
+    [response.area ?? "Area unknown", response.fetchedAt ?? "Time unknown"].join(" · "),
+    summary.label,
+  ];
+  if (summary.unavailable.length) lines.push("Unavailable retailers: " + summary.unavailable.join(", "));
+  if (summary.missing.length) lines.push("Missing: " + summary.missing.join(", "));
 
   if (options?.meals && options.meals.length > 0) {
     lines.push(`*${options.meals.length}-Meal SA Budget Plan*`);
@@ -37,19 +44,19 @@ export function formatBasketForWhatsApp(
     }
     lines.push("");
   } else {
-    lines.push("*SA Cheapest Basket Comparison*");
+    lines.push("*SA Basket Comparison*");
     lines.push("");
   }
 
-  const topStores = response.singleStoreOptions.slice(0, 3);
+  const topStores = response.singleStoreOptions.filter((s) => s.itemsFound > 0).slice(0, 3);
   if (topStores.length > 0) {
-    lines.push("*Best Single-Store Totals:*");
+    lines.push("*Single-store estimates:*");
     topStores.forEach((store, index) => {
       const rank = index === 0 ? "1." : index === 1 ? "2." : "3.";
       const coverage =
         store.itemsFound < store.itemsRequested
           ? ` (${store.itemsFound}/${store.itemsRequested} items)`
-          : "";
+          : store.priceStatus === "confirmed" ? "" : " (conditional)";
       const deliveryNote =
         store.deliveryFeeZar > 0 ? ` incl. ${formatZar(store.deliveryFeeZar)} delivery` : "";
       lines.push(`${rank} *${store.storeName}*: ${formatZar(store.totalZar)}${deliveryNote}${coverage}`);
@@ -58,20 +65,18 @@ export function formatBasketForWhatsApp(
   }
 
   const split = response.optimalSplitBasket;
-  lines.push("*Optimal Multi-Store Split:*");
+  lines.push("*Multi-store split:*");
   lines.push(
-    `Total: *${formatZar(split.totalZar)}* across ${split.storesUsed.map((slug) => storeDisplayName(slug)).join(" + ")}`,
+    split.itemsFound ? `${summary.label}: *${formatZar(split.totalZar)}* across ${split.storesUsed.map((slug) => storeDisplayName(slug)).join(" + ")}` : "No priced items.",
   );
   if (split.deliveryFeesZar > 0) {
     lines.push(
       `_(Items ${formatZar(split.subtotalZar)} + Delivery ${formatZar(split.deliveryFeesZar)})_`,
     );
   }
-  if (split.savingsVsBestSingleStoreZar > 0) {
-    lines.push(`*You save ${formatZar(split.savingsVsBestSingleStoreZar)}* vs best single store!`);
-  } else {
-    lines.push("_Single-store checkout is already your best value here._");
-  }
+  if (summary.savings !== null && !options?.demo) {
+    lines.push(summary.savings > 0 ? "*Verified saving " + formatZar(summary.savings) + "*" : "No verified price difference.");
+  } else lines.push("No verified single-store comparison.");
 
   // Group split items by store
   const byStore = new Map<string, string[]>();
@@ -81,6 +86,7 @@ export function formatBasketForWhatsApp(
     const list = byStore.get(storeName) ?? [];
     const qtyPrefix = lineItem.quantity > 1 ? `${lineItem.quantity}x ` : "";
     list.push(`  - ${qtyPrefix}${lineItem.chosenOffer.name}: ${formatZar(lineItem.chosenOffer.lineTotalZar)}`);
+    list.push("    " + priceEvidence(lineItem.chosenOffer, response.locations?.[lineItem.chosenOffer.store]));
     byStore.set(storeName, list);
   }
 
@@ -91,11 +97,6 @@ export function formatBasketForWhatsApp(
       lines.push(`*${storeName}*`);
       lines.push(...storeLines);
     }
-  }
-
-  if (options?.demo) {
-    lines.push("");
-    lines.push("_Demo prices shown. Add GROCERY_API_KEY for live SA retailer prices._");
   }
 
   return lines.join("\n");
