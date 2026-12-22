@@ -199,10 +199,12 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
 
       <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 py-1 pl-1.5 pr-3 text-xs font-semibold text-emerald-800">
-            <img src="/azlabs-logo.png" alt="AZ Labs" width={20} height={20} className="h-5 w-5 rounded-full" />
-            <ChefHat className="h-3.5 w-3.5" />
-            AZ Labs Smart Basket API + WhatsApp Bot Starter
+          <div className="flex items-center gap-3">
+            <img src="/azlabs-logo.png" alt="AZ Labs" width={44} height={44} className="h-11 w-11 shrink-0 rounded-full" />
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+              <ChefHat className="h-3.5 w-3.5" />
+              AZ Labs Smart Basket API + WhatsApp Bot Starter
+            </div>
           </div>
           <h1 className="text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">
             SA Meal Planner &amp; Cheapest Basket
@@ -672,7 +674,7 @@ export default function MealPlannerApp({ initialApiKeyConfigured }: MealPlannerA
 
       <footer className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-slate-200 pt-5 text-xs text-slate-500 sm:flex-row">
         <div className="flex items-center gap-2">
-          <img src="/azlabs-logo.png" alt="AZ Labs" width={24} height={24} className="h-6 w-6 shrink-0 rounded-full" />
+          <img src="/azlabs-logo.png" alt="AZ Labs" width={40} height={40} className="h-10 w-10 shrink-0 rounded-full" />
           <span>
           Powered by the{" "}
           <a
