@@ -5,6 +5,10 @@ export const metadata: Metadata = {
   title: "SA Meal Planner & Cheapest Basket Optimizer — AZ Labs Starter Kit",
   description:
     "Plan pork-free South African weekly meals, compare single-store vs optimal split baskets, and deploy a Twilio/Meta WhatsApp grocery bot with the AZ Labs Grocery Data API.",
+  icons: {
+    icon: "/azlabs-logo.png",
+    apple: "/azlabs-logo.png",
+  },
 };
 
 export default function RootLayout({

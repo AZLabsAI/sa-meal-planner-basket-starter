@@ -1,3 +1,9 @@
+<p>
+  <a href="https://azlabs.ai/products/grocery-api">
+    <img src="https://azlabs.ai/brand/cobalt/full-round-312.png" alt="AZ Labs" width="72" height="72" />
+  </a>
+</p>
+
 # SA Meal Planner & Cheapest Basket Starter (+ WhatsApp Bot)
 
 A cloneable **Next.js App Router + TypeScript + Tailwind CSS** starter kit combining a **South African Meal Planner**, **Multi-Store Basket Optimizer**, and a signed **WhatsApp Webhook** (supporting both **Twilio WhatsApp** and **Meta WhatsApp Cloud API**) powered by the **[AZ Labs Grocery Data API](https://azlabs.ai/products/grocery-api)** (`POST /api/v1/grocery/optimize-basket`).
